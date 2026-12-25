@@ -12,7 +12,8 @@ while (i:=t.find("\n[",i) if i else t.find("[")) >= 0:
 for o in a:
     p=(o.get("info") or {}).get("props") or {}
     if p.get("media.class")=="Audio/Sink" and p.get("node.name")==sys.argv[1]: print(o["id"]); break' "$1"; }
-wait_for(){ local i n; for i in $(seq 400); do n=$(node_id "$1"); [ -n "$n" ] && { echo "$n"; return 0; }; sleep .25; [ $SECONDS -gt 120 ] && return 1; done; return 1; }
+# $SECONDS is no use here, the clock may jump during boot. MAINPID: do not wait for a filter that has ended.
+wait_for(){ local i n; for i in $(seq 300); do n=$(node_id "$1"); [ -n "$n" ] && { echo "$n"; return 0; }; sleep .25; [ -n "$MAINPID" ] && ! kill -0 "$MAINPID" 2>/dev/null && return 1; done; return 1; }
 volume(){ wpctl get-volume "$1" | awk '{print $2}'; }
 default_sink(){ wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node.name = "\(.*\)"/\1/p'; }
 case "$1" in
@@ -24,9 +25,11 @@ off) systemctl --user disable --now "$UNIT" 2>/dev/null; echo "surface-sound is 
 status) systemctl --user is-active "$UNIT"; echo "default output: $(default_sink)"; wpctl get-volume @DEFAULT_AUDIO_SINK@;;
 _run) # Runs the filter and watches it: the session manager may recreate the speaker device (for example at login),
     # then the filter output disappears for good. If it is missing twice in a row, exit with an error, systemd restarts it.
-    /usr/bin/pipewire -c "$HOME/.local/lib/surface-sound/surface-sound.conf" & p=$!; trap 'kill $p 2>/dev/null; wait $p; exit 0' TERM INT; missing=0; seen=0
-    while kill -0 $p 2>/dev/null; do [ $SECONDS -lt 180 ] && t=3 || t=20; sleep $t & wait $!
-        if pw-cli ls Node 2>/dev/null | grep -q "\"$ID\""; then missing=0; seen=1; elif [ $seen = 1 ] || [ $SECONDS -gt 10 ]; then missing=$((missing+1)); fi
+    # During boot the speaker appears later, and at 100 % if the filter was on before: lower it right away.
+    h=$(wait_for "$HW") || { echo "speaker not found"; exit 1; }; [ -e "$MARK" ] && wpctl set-volume "$h" 0.40
+    /usr/bin/pipewire -c "$HOME/.local/lib/surface-sound/surface-sound.conf" & p=$!; trap 'kill $p 2>/dev/null; wait $p; exit 0' TERM INT; missing=0; seen=0; n=0
+    while kill -0 $p 2>/dev/null; do n=$((n+1)); [ $n -lt 60 ] && t=3 || t=20; sleep $t & wait $!
+        if pw-cli ls Node 2>/dev/null | grep -q "\"$ID\""; then missing=0; seen=1; elif [ $seen = 1 ] || [ $n -gt 3 ]; then missing=$((missing+1)); fi
         [ $missing -ge 2 ] && { echo "filter output is gone, restarting"; kill $p; wait $p; exit 1; }; done; exit 1;;
 _started) k=$(wait_for "$ID") && h=$(wait_for "$HW") || exit 1; v=$(volume "$h"); [ -e "$MARK" ] && v=0.40   # not stopped cleanly last time
     wpctl set-volume "$k" "$v" || exit 1; mkdir -p "${MARK%/*}"; touch "$MARK"; sleep .2; wpctl set-volume "$h" 1.0;;
