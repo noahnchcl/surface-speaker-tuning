@@ -4,9 +4,9 @@ After=pipewire.service wireplumber.service
 Requires=pipewire.service
 PartOf=pipewire.service
 StartLimitIntervalSec=600
-StartLimitBurst=3
+StartLimitBurst=8
 [Service]
-ExecStart=/usr/bin/pipewire -c %h/.local/lib/surface-sound/surface-sound.conf
+ExecStart=%h/.local/bin/surface-sound _run
 ExecStartPost=%h/.local/bin/surface-sound _started
 ExecStop=%h/.local/bin/surface-sound _stopping
 ExecStopPost=%h/.local/bin/surface-sound _stopped

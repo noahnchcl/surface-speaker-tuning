@@ -22,6 +22,12 @@ on) systemctl --user reset-failed "$UNIT" 2>/dev/null
     echo "Running, but not the default output yet. Log out and in once, or pick \"Surface Speakers\" in the sound settings.";;
 off) systemctl --user disable --now "$UNIT" 2>/dev/null; echo "surface-sound is OFF.";;
 status) systemctl --user is-active "$UNIT"; echo "default output: $(default_sink)"; wpctl get-volume @DEFAULT_AUDIO_SINK@;;
+_run) # Runs the filter and watches it: the session manager may recreate the speaker device (for example at login),
+    # then the filter output disappears for good. If it is missing twice in a row, exit with an error, systemd restarts it.
+    /usr/bin/pipewire -c "$HOME/.local/lib/surface-sound/surface-sound.conf" & p=$!; trap 'kill $p 2>/dev/null; wait $p; exit 0' TERM INT; missing=0; seen=0
+    while kill -0 $p 2>/dev/null; do [ $SECONDS -lt 180 ] && t=3 || t=20; sleep $t & wait $!
+        if pw-cli ls Node 2>/dev/null | grep -q "\"$ID\""; then missing=0; seen=1; elif [ $seen = 1 ] || [ $SECONDS -gt 10 ]; then missing=$((missing+1)); fi
+        [ $missing -ge 2 ] && { echo "filter output is gone, restarting"; kill $p; wait $p; exit 1; }; done; exit 1;;
 _started) k=$(wait_for "$ID") && h=$(wait_for "$HW") || exit 1; v=$(volume "$h"); [ -e "$MARK" ] && v=0.40   # not stopped cleanly last time
     wpctl set-volume "$k" "$v" || exit 1; mkdir -p "${MARK%/*}"; touch "$MARK"; sleep .2; wpctl set-volume "$h" 1.0;;
 _stopping) k=$(node_id "$ID"); h=$(node_id "$HW"); [ -n "$k" ] && [ -n "$h" ] && wpctl set-volume "$h" "$(volume "$k")" && rm -f "$MARK"; sleep .1; true;;
