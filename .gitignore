@@ -1,0 +1,8 @@
+__pycache__/
+*.so
+tuning.h
+# Microsoft files, never commit these
+SurfaceAPO_*.json
+DEV_*.xml
+*.msi
+*.cab

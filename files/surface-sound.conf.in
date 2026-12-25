@@ -1,0 +1,32 @@
+# PipeWire sink in front of the built-in speakers, runs as its own process
+context.properties = { log.level = 2 }
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-rt args = { nice.level = -11 } flags = [ ifexists nofail ] }
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-filter-chain
+        args = {
+            node.description = "Surface Speakers"
+            media.name       = "Surface Speakers"
+            audio.rate = 48000
+            audio.channels = 2
+            audio.position = [ FL FR ]
+            filter.graph = {
+                nodes = [ { type = ladspa name = k plugin = "@SO@" label = surface_tuning control = { "Boost dB" = 6.0 } } ]
+                inputs  = [ "k:In L" "k:In R" ]
+                outputs = [ "k:Out L" "k:Out R" ]
+                capture.volumes = [
+                    { control = "k:Volume L" min = 0.0 max = 1.0 scale = linear }
+                    { control = "k:Volume R" min = 0.0 max = 1.0 scale = linear }
+                ]
+            }
+            capture.props  = { node.name = "@ID@" media.class = Audio/Sink priority.session = @PRIO@ }
+            playback.props = { node.name = "@ID@.aus" node.passive = true target.object = "@SINK@" node.dont-reconnect = true state.restore-props = false state.restore-target = false }
+        }
+    }
+]

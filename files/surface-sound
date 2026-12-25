@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# surface-sound on | off | status
+# While it is on, the real speaker output runs at 100 % and the volume is applied inside the filter.
+. "${SURFACE_SOUND_CONF:-$HOME/.local/lib/surface-sound/device.conf}" || exit 1   # HW=<name of the speaker sink>
+ID=${SURFACE_SOUND_ID:-surface_sound}; MARK=${SURFACE_SOUND_MARK:-$HOME/.local/state/surface-sound.active}; UNIT=surface-sound.service
+node_id(){ pw-dump 2>/dev/null | python3 -c 'import json,sys
+t=sys.stdin.read(); d=json.JSONDecoder(); a=[]; i=0   # pw-dump appends more lists when something changes meanwhile
+while (i:=t.find("\n[",i) if i else t.find("[")) >= 0:
+    try: x,i=d.raw_decode(t,i+(t[i]=="\n")); a+=x; i-=1
+    except ValueError: i+=1
+for o in a:
+    p=(o.get("info") or {}).get("props") or {}
+    if p.get("media.class")=="Audio/Sink" and p.get("node.name")==sys.argv[1]: print(o["id"]); break' "$1"; }
+wait_for(){ local i n; for i in $(seq 400); do n=$(node_id "$1"); [ -n "$n" ] && { echo "$n"; return 0; }; sleep .25; [ $SECONDS -gt 120 ] && return 1; done; return 1; }
+volume(){ wpctl get-volume "$1" | awk '{print $2}'; }
+default_sink(){ wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node.name = "\(.*\)"/\1/p'; }
+case "$1" in
+on) systemctl --user reset-failed "$UNIT" 2>/dev/null
+    if ! systemctl --user enable --now "$UNIT"; then "$0" off >/dev/null 2>&1; echo "Could not start, surface-sound is OFF. See: journalctl --user -u $UNIT" >&2; exit 1; fi
+    for _ in 1 2 3 4 5 6 7 8; do sleep .5; [ "$(default_sink)" = "$ID" ] && { echo "surface-sound is ON."; exit 0; }; done
+    echo "Running, but not the default output yet. Log out and in once, or pick \"Surface Speakers\" in the sound settings.";;
+off) systemctl --user disable --now "$UNIT" 2>/dev/null; echo "surface-sound is OFF.";;
+status) systemctl --user is-active "$UNIT"; echo "default output: $(default_sink)"; wpctl get-volume @DEFAULT_AUDIO_SINK@;;
+_started) k=$(wait_for "$ID") && h=$(wait_for "$HW") || exit 1; v=$(volume "$h"); [ -e "$MARK" ] && v=0.40   # not stopped cleanly last time
+    wpctl set-volume "$k" "$v" || exit 1; mkdir -p "${MARK%/*}"; touch "$MARK"; sleep .2; wpctl set-volume "$h" 1.0;;
+_stopping) k=$(node_id "$ID"); h=$(node_id "$HW"); [ -n "$k" ] && [ -n "$h" ] && wpctl set-volume "$h" "$(volume "$k")" && rm -f "$MARK"; sleep .1; true;;
+_stopped) [ -e "$MARK" ] && h=$(node_id "$HW") && [ -n "$h" ] && wpctl set-volume "$h" 0.40 && rm -f "$MARK"; true;;
+*) echo "usage: surface-sound on | off | status"; exit 2;;
+esac

@@ -1,0 +1,17 @@
+[Unit]
+Description=Surface speaker tuning
+After=pipewire.service wireplumber.service
+Requires=pipewire.service
+PartOf=pipewire.service
+StartLimitIntervalSec=600
+StartLimitBurst=3
+[Service]
+ExecStart=/usr/bin/pipewire -c %h/.local/lib/surface-sound/surface-sound.conf
+ExecStartPost=%h/.local/bin/surface-sound _started
+ExecStop=%h/.local/bin/surface-sound _stopping
+ExecStopPost=%h/.local/bin/surface-sound _stopped
+TimeoutStartSec=150
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=pipewire.service
